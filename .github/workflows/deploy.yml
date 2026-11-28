@@ -2,13 +2,12 @@ name: Test and deploy
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
-  pages: write
-  id-token: write
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && format('sprout-pr-{0}', github.ref) || 'pages' }}
   cancel-in-progress: false
 jobs:
   test:
@@ -18,13 +17,33 @@ jobs:
       - uses: actions/setup-node@v4.4.0
         with:
           node-version: 24
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: git diff --exit-code -- courses.js rules.js game.js
       - run: npm test
+      - run: node scripts/verify-arcade.mjs
+  artifact:
+    if: github.event_name != 'pull_request'
+    needs: test
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.4.0
       - uses: actions/configure-pages@v5.0.0
       - uses: actions/upload-pages-artifact@v3.0.1
         with:
           path: .
   deploy:
-    needs: test
+    if: github.event_name != 'pull_request'
+    needs: artifact
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     runs-on: ubuntu-latest
     environment:
       name: github-pages
