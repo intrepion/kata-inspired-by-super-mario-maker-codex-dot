@@ -70,3 +70,7 @@ Original project code and assets are available under the [MIT License](LICENSE).
 ## Arcade metadata
 
 See [docs/arcade-metadata.md](docs/arcade-metadata.md) for the game-owned manifest and screenshot provenance.
+
+## TypeScript source
+
+Run `npm ci`, `npm run typecheck` and `npm run build`. Commit the authored rules, courses and game TypeScript alongside their emitted JavaScript used directly by the static site.
