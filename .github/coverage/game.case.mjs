@@ -1,7 +1,7 @@
 import {fileURLToPath} from 'node:url';
 const instrument=process.env.SPROUTWORKS_COVERAGE_SOURCE==='1'?(await import('../coverage-pilot/authored.mjs')).instrument:null;
 import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {readFileSync} from 'node:fs';import * as rules from '../rules.js';import * as courses from '../courses.js';
-function harness({localStorage={setItem(){},getItem(){}}}={}){const elements=new Map(),draw=[];const methods=new Set("save restore translate fillRect strokeRect beginPath arc ellipse moveTo lineTo stroke fill fillText roundRect".split(" "));const canvasContext=new Proxy({}, {get(obj,key){if(methods.has(key))return (...args)=>draw.push([key,...args]);return obj[key]},set(obj,key,v){draw.push([key,v]);obj[key]=v;return true}});const el=()=>({textContent:'',dataset:{},classList:{toggle(){}},append(){},focus(){},click(){this.onclick?.()},setPointerCapture(id){this.captured=id},getBoundingClientRect(){return {left:10,top:20,width:576,height:288}},getContext:()=>canvasContext,width:1152,height:576});const document={querySelector(s){if(!elements.has(s))elements.set(s,el());return elements.get(s)},querySelectorAll:()=>[],createElement:el};const context=vm.createContext({...instrument?{__coverage__:globalThis.__coverage__}:{},...rules,...courses,document,window:{events:{},addEventListener(k,cb){this.events[k]=cb}},draw,structuredClone,performance:{now:()=>0},requestAnimationFrame(){},console,Set,Math,JSON,localStorage,confirm:()=>true});const url=new URL(instrument?'../game.ts':'../game.js',import.meta.url);const src=(instrument?instrument('game.ts'):readFileSync(url,'utf8')).replace(/^import[^\n]+/gm,line=>' '.repeat(line.length));vm.runInContext(src,context,{filename:fileURLToPath(url)});vm.runInContext('course=example()',context);return s=>vm.runInContext(s,context);}
+function harness({localStorage={setItem(){},getItem(){}}}={}){const elements=new Map(),draw=[],frames=[],downloads=[],revoked=[];const methods=new Set("save restore translate fillRect strokeRect beginPath arc ellipse moveTo lineTo stroke fill fillText roundRect".split(" "));const canvasContext=new Proxy({}, {get(obj,key){if(methods.has(key))return (...args)=>draw.push([key,...args]);return obj[key]},set(obj,key,v){draw.push([key,v]);obj[key]=v;return true}});const el=(tag='div')=>({textContent:'',dataset:{},children:[],classList:{toggle(){}},append(node){this.children.push(node)},focus(){},click(){if(tag==='a')downloads.push(this.download);this.onclick?.()},setPointerCapture(id){this.captured=id},getBoundingClientRect(){return {left:10,top:20,width:576,height:288}},getContext:()=>canvasContext,width:1152,height:576});const document={querySelector(s){if(!elements.has(s))elements.set(s,el());return elements.get(s)},querySelectorAll:s=>s==='#palette button'?elements.get('#palette').children:s==='[data-key]'?[elements.get('#touch')??(elements.set('#touch',el('button')),elements.get('#touch'))]:[],createElement:el};const context=vm.createContext({...instrument?{__coverage__:globalThis.__coverage__}:{},...rules,...courses,document,window:{events:{},addEventListener(k,cb){this.events[k]=cb}},draw,structuredClone,performance:{now:()=>0},requestAnimationFrame:f=>frames.push(f),frames,downloads,revoked,URL:{createObjectURL:b=>{downloads.push(b);return 'blob:test-course';},revokeObjectURL:u=>revoked.push(u)},Blob,setTimeout:f=>f(),console,Set,Math,JSON,localStorage,confirm:()=>true});const url=new URL(instrument?'../game.ts':'../game.js',import.meta.url);const src=(instrument?instrument('game.ts'):readFileSync(url,'utf8')).replace(/^import[^\n]+/gm,line=>' '.repeat(line.length));vm.runInContext(src,context,{filename:fileURLToPath(url)});vm.runInContext('course=example()',context);return s=>vm.runInContext(s,context);}
 test('gravity lands player on floor and jump rises',()=>{let run=harness();run('toggle(); for(let i=0;i<60;i++) step(1/120)');assert.equal(run('player.grounded'),true);let y=run('player.y');run("keys.add('Space'); step(1/120)");assert.ok(run('player.y')<y);assert.ok(run('player.vy')<0);});
 test('coins are collected once; checkpoint respawns; goal wins',()=>{let run=harness();run("toggle();player.x=5*T;player.y=14*T;player.vy=0;step(0)");assert.equal(run('coins'),1);run('step(0)');assert.equal(run('coins'),1);run('player.x=39*T;player.y=15*T;step(0)');assert.ok(run('checkpoint'));run('player.y=1000;step(0)');assert.equal(run('player.x'),39*32+5);run('player.x=76*T;player.y=15*T;step(0)');assert.equal(run('won'),true);});
 test('playtest does not mutate editable course and retry resets run',()=>{let run=harness();run("toggle();player.x=5*T;player.y=14*T;step(0)");assert.equal(run('runtime.tiles[14][5]'),'empty');assert.equal(run('course.tiles[14][5]'),'coin');run('reset()');assert.equal(run('coins'),0);assert.equal(run('runtime.tiles[14][5]'),'coin');});
@@ -118,4 +118,79 @@ test('keyboard ignores text fields, clears movement on blur, and lets Tab and R 
  assert.equal(run('coins'),0);
  run("kd('Tab')");
  assert.equal(run('mode'),'edit');
+});
+
+test('naming, bounded undo history, camera, touch controls and export work through the editor', async ()=>{
+ const run=harness();
+ run("$('#name').onchange({target:{value:'  '}})");
+ assert.equal(run('course.name'),'Untitled meadow');
+ run("$('#name').onchange({target:{value:'Untitled meadow'}})");
+ assert.equal(run('history.length'),1);
+ run("for(let i=0;i<65;i++)$('#name').onchange({target:{value:'Trail '+i}})");
+ assert.equal(run('history.length'),60);
+ run("window.events.keydown({code:'KeyZ',ctrlKey:true,target:{tagName:'BODY'},preventDefault(){}})");
+ assert.equal(run('course.name'),'Trail 63');
+ run("window.events.keydown({code:'KeyZ',metaKey:true,shiftKey:true,target:{tagName:'BODY'},preventDefault(){}})");
+ assert.equal(run('course.name'),'Trail 64');
+ run("let blocked=0;canvas.oncontextmenu({preventDefault(){blocked++}});$('#camera').oninput({target:{value:'3'}});canvas.onwheel({deltaX:0,deltaY:32,preventDefault(){blocked++}})");
+ assert.equal(run('blocked'),2);
+ assert.equal(run('cam'),128);
+ run("$('#palette').children.find(b=>b.dataset.type==='coin').click()");
+ assert.equal(run('selected'),'coin');
+ run("$('#export').onclick()");
+ assert.equal(run('downloads[1]'),'sproutworks-course.json');
+ assert.equal(JSON.parse(await run('downloads[0].text()')).name,'Trail 64');
+ assert.equal(run('revoked[0]'),'blob:test-course');
+ run("toggle();$('#name').onchange({target:{value:'not during play'}});restore();canvas.onwheel({deltaX:0,deltaY:32,preventDefault(){blocked++}})");
+ assert.equal(run('course.name'),'Trail 64');
+ assert.equal(run('blocked'),2);
+ run("$('#touch').dataset.key='ArrowRight';$('#touch').onpointerdown({pointerId:3,preventDefault(){blocked++}});keys.add('ShiftRight');frames.shift()(17)");
+ assert.equal(run("$('#touch').captured"),3);
+ assert.equal(run('player.vx'),260);
+ run("$('#touch').onpointercancel();frames.shift()(34)");
+ assert.equal(run("keys.has('ArrowRight')"),false);
+ assert.equal(run('player.vx'),0);
+});
+
+test('loading, importing and replacing a playtest reset the real run only after confirmation',async()=>{
+ const fixed=rules.blank();fixed.name='Greenbank';
+ const run=harness({localStorage:{getItem:()=>JSON.stringify(fixed),setItem(){}}});
+ run("toggle();coins=12;$('#load').onclick()");
+ assert.equal(run('coins'),0);
+ assert.equal(run('runtime.name'),'Greenbank');
+ run("const file=$('#import');file.files=[];file.onchange({target:file})");
+ assert.equal(run('runtime.name'),'Greenbank');
+ await run("file.files=[{size:1,text:async()=>JSON.stringify({...blank(),name:'Brook path'})}];coins=3;file.onchange({target:file})");
+ assert.equal(run('runtime.name'),'Brook path');
+ assert.equal(run('coins'),0);
+ run("confirm=()=>false;const old=course;$('#lesson').value='3';$('#clear').onclick();$('#load-lesson').onclick()");
+ assert.equal(run('course===old'),true);
+ run("confirm=()=>true;$('#lesson').value='3';$('#load-lesson').onclick()");
+ assert.match(run("$('#mode-label').textContent"),/PLAYTEST/);
+ assert.equal(run('lessonIndex'),3);
+ assert.equal(run('runtime.name'),run('course.name'));
+ run("$('#next-lesson').onclick();$('#demo').onclick();$('#clear').onclick()");
+ assert.equal(run('runtime.name'),run('blank().name'));
+ run("loadLesson(99)");
+ assert.equal(run('runtime.name'),run('blank().name'));
+});
+
+test('beetle stomps and side contact stay distinct and update the finale overlay',()=>{
+ const run=harness();
+ run("loadLesson(5);toggle();time=0;runtime.tiles[10][5]='beetle';player.x=5*T-8;player.y=10*T-20;player.vy=50;step(0)");
+ assert.equal(run("runtime.tiles[10][5]"),'empty');
+ assert.equal(run('player.vy'),-300);
+ assert.equal(run("achieved.has('beetle')"),true);
+ run("render()");
+ assert.match(run("$('#objectives').textContent"),/✓ [Bb]eetle|✓ [Ss]tomp/);
+ run("runtime.tiles[10][5]='beetle';player.x=5*T-8;player.y=10*T;player.vy=0;player.powered=true;step(0)");
+ assert.equal(run('player.powered'),false);
+ assert.equal(run('player.invulnerable'),1.5);
+ run("player.invulnerable=0;step(0)");
+ assert.equal(run('player.x'),run("find(course,'start').x"));
+ run("player.x=200;player.y=300;keys.add('KeyA');step(1/120);switchRed=false;render()");
+ assert.equal(run('player.vx'),-185);
+ assert.match(run("$('#score').textContent"),/blue gates/);
+ run("player.x=5*T+T+.5;player.y=10*T;runtime.tiles[10][5]='brick';collide('x',-3)");
+ assert.equal(run('player.x'),6*32);
 });
